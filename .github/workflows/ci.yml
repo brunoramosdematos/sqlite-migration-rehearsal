@@ -1,0 +1,61 @@
+name: SQLite migration rehearsal
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            python: "3.10"
+          - os: ubuntu-24.04
+            python: "3.12"
+          - os: windows-2025
+            python: "3.14"
+    steps:
+      - name: Check out the lab
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Run the three scenarios
+        run: python -B demo.py
+
+      - name: Require the full suite and the expected decisions
+        shell: python -B -W error {0}
+        run: |
+          import sqlite3
+          import sys
+          import unittest
+          from pathlib import Path
+
+          print("Python", sys.version.split()[0], "SQLite", sqlite3.sqlite_version, flush=True)
+          sys.path.insert(0, str(Path.cwd()))
+          suite = unittest.defaultTestLoader.discover(".")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if result.testsRun != 32 or result.skipped or result.expectedFailures:
+              sys.exit("Expected 32 tests with no skips or expected failures.")
+          if not result.wasSuccessful():
+              sys.exit(1)
